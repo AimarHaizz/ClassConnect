@@ -51,61 +51,115 @@ Route::get('/clear-cache-now', function () {
         return response()->json(['error' => 'Only available in production'], 403);
     }
 
+    // First, show current configuration BEFORE trying to clear cache
+    $dbConfig = config('database.connections.'.config('database.default'));
+    
+    $result = [
+        'message' => 'Database configuration diagnostic',
+        'database' => [
+            'default' => config('database.default'),
+            'host' => $dbConfig['host'] ?? 'NOT SET',
+            'port' => $dbConfig['port'] ?? 'NOT SET',
+            'database' => $dbConfig['database'] ?? 'NOT SET',
+            'username' => $dbConfig['username'] ?? 'NOT SET',
+            'password_set' => !empty($dbConfig['password']),
+            'driver' => $dbConfig['driver'] ?? 'NOT SET',
+        ],
+        'env_vars' => [
+            'DB_CONNECTION' => env('DB_CONNECTION', 'NOT SET'),
+            'DB_HOST' => env('DB_HOST', 'NOT SET'),
+            'DB_PORT' => env('DB_PORT', 'NOT SET'),
+            'DB_DATABASE' => env('DB_DATABASE', 'NOT SET'),
+            'DB_USERNAME' => env('DB_USERNAME', 'NOT SET'),
+            'DB_PASSWORD' => env('DB_PASSWORD') ? 'SET' : 'NOT SET',
+        ],
+        'warnings' => [
+            'host_is_localhost' => ($dbConfig['host'] ?? '') === '127.0.0.1' || ($dbConfig['host'] ?? '') === 'localhost',
+            'port_is_mysql' => ($dbConfig['port'] ?? '') === '3306',
+            'missing_host' => empty(env('DB_HOST')),
+            'missing_port' => empty(env('DB_PORT')),
+        ],
+        'cache_clearing' => [],
+    ];
+
+    // Try to clear config cache first (this doesn't need database)
     try {
         \Illuminate\Support\Facades\Artisan::call('config:clear');
-        \Illuminate\Support\Facades\Artisan::call('cache:clear');
-        \Illuminate\Support\Facades\Artisan::call('route:clear');
-        \Illuminate\Support\Facades\Artisan::call('view:clear');
-
-        // Reload config after clearing
-        \Illuminate\Support\Facades\Artisan::call('config:cache');
-
-        $dbConfig = config('database.connections.'.config('database.default'));
-        $connectionTest = null;
-
-        // Try to test the connection
-        try {
-            DB::connection()->getPdo();
-            $connectionTest = 'SUCCESS - Database connection works!';
-        } catch (\Exception $e) {
-            $connectionTest = 'FAILED - '.$e->getMessage();
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Cache cleared and rebuilt. Check connection test below.',
-            'connection_test' => $connectionTest,
-            'database' => [
-                'default' => config('database.default'),
-                'host' => $dbConfig['host'] ?? 'NOT SET',
-                'port' => $dbConfig['port'] ?? 'NOT SET',
-                'database' => $dbConfig['database'] ?? 'NOT SET',
-                'username' => $dbConfig['username'] ?? 'NOT SET',
-                'password_set' => !empty($dbConfig['password']),
-                'driver' => $dbConfig['driver'] ?? 'NOT SET',
-            ],
-            'env_vars' => [
-                'DB_CONNECTION' => env('DB_CONNECTION', 'NOT SET'),
-                'DB_HOST' => env('DB_HOST', 'NOT SET'),
-                'DB_PORT' => env('DB_PORT', 'NOT SET'),
-                'DB_DATABASE' => env('DB_DATABASE', 'NOT SET'),
-                'DB_USERNAME' => env('DB_USERNAME', 'NOT SET'),
-                'DB_PASSWORD' => env('DB_PASSWORD') ? 'SET' : 'NOT SET',
-            ],
-            'warnings' => [
-                'host_is_localhost' => ($dbConfig['host'] ?? '') === '127.0.0.1' || ($dbConfig['host'] ?? '') === 'localhost',
-                'port_is_mysql' => ($dbConfig['port'] ?? '') === '3306',
-                'missing_host' => empty(env('DB_HOST')),
-                'missing_port' => empty(env('DB_PORT')),
-            ],
-        ]);
+        $result['cache_clearing']['config'] = 'SUCCESS';
     } catch (\Exception $e) {
-        return response()->json([
-            'success' => false,
-            'error' => $e->getMessage(),
-            'trace' => $e->getTraceAsString(),
-        ], 500);
+        $result['cache_clearing']['config'] = 'FAILED: '.$e->getMessage();
     }
+
+    // Try route and view cache (these don't need database)
+    try {
+        \Illuminate\Support\Facades\Artisan::call('route:clear');
+        $result['cache_clearing']['route'] = 'SUCCESS';
+    } catch (\Exception $e) {
+        $result['cache_clearing']['route'] = 'FAILED: '.$e->getMessage();
+    }
+
+    try {
+        \Illuminate\Support\Facades\Artisan::call('view:clear');
+        $result['cache_clearing']['view'] = 'SUCCESS';
+    } catch (\Exception $e) {
+        $result['cache_clearing']['view'] = 'FAILED: '.$e->getMessage();
+    }
+
+    // Try cache:clear (this might fail if using database cache)
+    try {
+        \Illuminate\Support\Facades\Artisan::call('cache:clear');
+        $result['cache_clearing']['cache'] = 'SUCCESS';
+    } catch (\Exception $e) {
+        $result['cache_clearing']['cache'] = 'FAILED (expected if DB not configured): '.$e->getMessage();
+    }
+
+    // Rebuild config cache
+    try {
+        \Illuminate\Support\Facades\Artisan::call('config:cache');
+        $result['cache_clearing']['config_rebuild'] = 'SUCCESS';
+    } catch (\Exception $e) {
+        $result['cache_clearing']['config_rebuild'] = 'FAILED: '.$e->getMessage();
+    }
+
+    // Try to test the connection
+    try {
+        DB::connection()->getPdo();
+        $result['connection_test'] = 'SUCCESS - Database connection works!';
+    } catch (\Exception $e) {
+        $result['connection_test'] = 'FAILED - '.$e->getMessage();
+    }
+
+    // Reload config to get fresh values
+    $dbConfigAfter = config('database.connections.'.config('database.default'));
+    $result['database_after_clear'] = [
+        'host' => $dbConfigAfter['host'] ?? 'NOT SET',
+        'port' => $dbConfigAfter['port'] ?? 'NOT SET',
+    ];
+
+    $result['success'] = true;
+    $result['action_required'] = [];
+
+    if ($result['warnings']['host_is_localhost']) {
+        $result['action_required'][] = '❌ DB_HOST is set to localhost/127.0.0.1. You need to set it to your Render database internal hostname in Render Dashboard → Environment → DB_HOST';
+    }
+
+    if ($result['warnings']['port_is_mysql']) {
+        $result['action_required'][] = '❌ DB_PORT is set to 3306 (MySQL). You need to set it to 5432 (PostgreSQL) in Render Dashboard → Environment → DB_PORT';
+    }
+
+    if ($result['warnings']['missing_host']) {
+        $result['action_required'][] = '❌ DB_HOST environment variable is missing. Add it in Render Dashboard → Environment';
+    }
+
+    if ($result['warnings']['missing_port']) {
+        $result['action_required'][] = '❌ DB_PORT environment variable is missing. Add it in Render Dashboard → Environment';
+    }
+
+    if (empty($result['action_required'])) {
+        $result['action_required'][] = '✅ All database environment variables appear to be set correctly. If connection still fails, check that your database service is running.';
+    }
+
+    return response()->json($result);
 })->name('clear-cache');
 
 // Authentication Routes - accessible to everyone, controller handles auth checks
