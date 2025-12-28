@@ -46,6 +46,16 @@ class AppServiceProvider extends ServiceProvider
             if ($shouldForceHttps) {
                 \Illuminate\Support\Facades\URL::forceScheme('https');
             }
+
+            // Force PostgreSQL in production (Render uses PostgreSQL, not MySQL)
+            // This prevents accidental MySQL connection when DB_CONNECTION is misconfigured
+            if (config('database.default') === 'mysql' && env('DB_CONNECTION') === 'mysql') {
+                // Override to PostgreSQL if we detect we're on Render (has render.com in host)
+                $host = request()->getHost();
+                if (str_contains($host, 'render.com') || str_contains($host, 'onrender.com')) {
+                    config(['database.default' => 'pgsql']);
+                }
+            }
         }
     }
 }
