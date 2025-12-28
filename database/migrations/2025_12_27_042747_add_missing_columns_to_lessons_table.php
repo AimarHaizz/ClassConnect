@@ -12,13 +12,25 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('lessons', function (Blueprint $table) {
-            $table->string('title')->after('id');
-            $table->text('description')->after('title');
-            $table->string('file_path')->nullable()->after('description');
-            $table->foreignId('subject_id')
-                ->after('file_path')
-                ->constrained('subjects')
-                ->cascadeOnDelete();
+            // Only add columns if they don't already exist
+            if (!Schema::hasColumn('lessons', 'title')) {
+                $table->string('title')->after('id');
+            }
+            
+            if (!Schema::hasColumn('lessons', 'description')) {
+                $table->text('description')->after('title');
+            }
+            
+            if (!Schema::hasColumn('lessons', 'file_path')) {
+                $table->string('file_path')->nullable()->after('description');
+            }
+            
+            if (!Schema::hasColumn('lessons', 'subject_id')) {
+                $table->foreignId('subject_id')
+                    ->after('file_path')
+                    ->constrained('subjects')
+                    ->cascadeOnDelete();
+            }
         });
     }
 
