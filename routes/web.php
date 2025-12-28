@@ -11,6 +11,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SubmissionController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 // Assignments Routes
@@ -56,11 +57,24 @@ Route::get('/clear-cache-now', function () {
         \Illuminate\Support\Facades\Artisan::call('route:clear');
         \Illuminate\Support\Facades\Artisan::call('view:clear');
 
+        // Reload config after clearing
+        \Illuminate\Support\Facades\Artisan::call('config:cache');
+
         $dbConfig = config('database.connections.'.config('database.default'));
+        $connectionTest = null;
+
+        // Try to test the connection
+        try {
+            DB::connection()->getPdo();
+            $connectionTest = 'SUCCESS - Database connection works!';
+        } catch (\Exception $e) {
+            $connectionTest = 'FAILED - '.$e->getMessage();
+        }
 
         return response()->json([
             'success' => true,
-            'message' => 'Cache cleared successfully.',
+            'message' => 'Cache cleared and rebuilt. Check connection test below.',
+            'connection_test' => $connectionTest,
             'database' => [
                 'default' => config('database.default'),
                 'host' => $dbConfig['host'] ?? 'NOT SET',
@@ -68,6 +82,7 @@ Route::get('/clear-cache-now', function () {
                 'database' => $dbConfig['database'] ?? 'NOT SET',
                 'username' => $dbConfig['username'] ?? 'NOT SET',
                 'password_set' => !empty($dbConfig['password']),
+                'driver' => $dbConfig['driver'] ?? 'NOT SET',
             ],
             'env_vars' => [
                 'DB_CONNECTION' => env('DB_CONNECTION', 'NOT SET'),
@@ -77,11 +92,18 @@ Route::get('/clear-cache-now', function () {
                 'DB_USERNAME' => env('DB_USERNAME', 'NOT SET'),
                 'DB_PASSWORD' => env('DB_PASSWORD') ? 'SET' : 'NOT SET',
             ],
+            'warnings' => [
+                'host_is_localhost' => ($dbConfig['host'] ?? '') === '127.0.0.1' || ($dbConfig['host'] ?? '') === 'localhost',
+                'port_is_mysql' => ($dbConfig['port'] ?? '') === '3306',
+                'missing_host' => empty(env('DB_HOST')),
+                'missing_port' => empty(env('DB_PORT')),
+            ],
         ]);
     } catch (\Exception $e) {
         return response()->json([
             'success' => false,
             'error' => $e->getMessage(),
+            'trace' => $e->getTraceAsString(),
         ], 500);
     }
 })->name('clear-cache');
