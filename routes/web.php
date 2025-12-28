@@ -43,6 +43,32 @@ Route::get('/clear-session', function () {
     return redirect('/')->with('message', 'Session cleared. Please login.');
 })->name('clear-session');
 
+// Temporary cache clearing route for Render deployment
+// ⚠️ REMOVE THIS AFTER FIXING THE DATABASE CONNECTION ISSUE
+Route::get('/clear-cache-now', function () {
+    if (config('app.env') !== 'production') {
+        return response()->json(['error' => 'Only available in production'], 403);
+    }
+
+    try {
+        \Illuminate\Support\Facades\Artisan::call('config:clear');
+        \Illuminate\Support\Facades\Artisan::call('cache:clear');
+        \Illuminate\Support\Facades\Artisan::call('route:clear');
+        \Illuminate\Support\Facades\Artisan::call('view:clear');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Cache cleared successfully. Database connection should now use PostgreSQL.',
+            'database_default' => config('database.default'),
+        ]);
+    } catch (\Exception $e) {
+        return response()->json([
+            'success' => false,
+            'error' => $e->getMessage(),
+        ], 500);
+    }
+})->name('clear-cache');
+
 // Authentication Routes - accessible to everyone, controller handles auth checks
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
