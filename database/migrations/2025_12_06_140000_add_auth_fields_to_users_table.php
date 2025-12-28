@@ -64,19 +64,20 @@ return new class extends Migration {
             $user->save();
         }
 
-        // Add unique constraint to username if column exists but constraint doesn't
-        if (Schema::hasColumn('users', 'username')) {
-            // Check if unique index exists
-            $indexes = \Illuminate\Support\Facades\DB::select("SHOW INDEXES FROM users WHERE Column_name = 'username' AND Non_unique = 0");
-            if (empty($indexes)) {
-                \Illuminate\Support\Facades\DB::statement('ALTER TABLE users ADD UNIQUE KEY users_username_unique (username)');
+        // Add unique constraint to username after data is safe
+        // Use try-catch to handle case where index might already exist
+        try {
+            Schema::table('users', function (Blueprint $table) {
+                $table->unique('username');
+            });
+        } catch (\Exception $e) {
+            // Index might already exist, which is fine
+            // Log but don't fail the migration
+            if (!str_contains($e->getMessage(), 'already exists') && 
+                !str_contains($e->getMessage(), 'duplicate')) {
+                throw $e;
             }
         }
-
-        // Add unique after data is safe
-        Schema::table('users', function (Blueprint $table) {
-            $table->unique('username');
-        });
     }
 
     public function down(): void
