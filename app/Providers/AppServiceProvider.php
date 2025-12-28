@@ -33,9 +33,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // Force HTTPS in production if APP_URL is set to HTTPS
-        if (config('app.env') === 'production' && str_starts_with(config('app.url', ''), 'https://')) {
-            \Illuminate\Support\Facades\URL::forceScheme('https');
+        // Force HTTPS in production
+        // Check if we're behind a proxy (like Render) that uses HTTPS
+        if (config('app.env') === 'production') {
+            // Force HTTPS if:
+            // 1. APP_URL is set to HTTPS, OR
+            // 2. We're behind a proxy that indicates HTTPS (common on Render)
+            $shouldForceHttps = str_starts_with(config('app.url', ''), 'https://') ||
+                request()->header('X-Forwarded-Proto') === 'https' ||
+                request()->secure();
+
+            if ($shouldForceHttps) {
+                \Illuminate\Support\Facades\URL::forceScheme('https');
+            }
         }
     }
 }
