@@ -56,10 +56,27 @@ Route::get('/clear-cache-now', function () {
         \Illuminate\Support\Facades\Artisan::call('route:clear');
         \Illuminate\Support\Facades\Artisan::call('view:clear');
 
+        $dbConfig = config('database.connections.'.config('database.default'));
+
         return response()->json([
             'success' => true,
-            'message' => 'Cache cleared successfully. Database connection should now use PostgreSQL.',
-            'database_default' => config('database.default'),
+            'message' => 'Cache cleared successfully.',
+            'database' => [
+                'default' => config('database.default'),
+                'host' => $dbConfig['host'] ?? 'NOT SET',
+                'port' => $dbConfig['port'] ?? 'NOT SET',
+                'database' => $dbConfig['database'] ?? 'NOT SET',
+                'username' => $dbConfig['username'] ?? 'NOT SET',
+                'password_set' => !empty($dbConfig['password']),
+            ],
+            'env_vars' => [
+                'DB_CONNECTION' => env('DB_CONNECTION', 'NOT SET'),
+                'DB_HOST' => env('DB_HOST', 'NOT SET'),
+                'DB_PORT' => env('DB_PORT', 'NOT SET'),
+                'DB_DATABASE' => env('DB_DATABASE', 'NOT SET'),
+                'DB_USERNAME' => env('DB_USERNAME', 'NOT SET'),
+                'DB_PASSWORD' => env('DB_PASSWORD') ? 'SET' : 'NOT SET',
+            ],
         ]);
     } catch (\Exception $e) {
         return response()->json([
